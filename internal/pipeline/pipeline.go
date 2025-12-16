@@ -26,9 +26,12 @@ type Pipeline struct {
 	Stream       config.Stream
 	ChunkDir     string
 	ChunkSeconds int
-	Transcriber  *transcribe.Transcriber
+	Transcriber  transcribe.TranscriberInterface
 	Outputs      []output.Writer
 	CleanupAudio bool // If true, delete audio files after transcription
+
+	// Audio filter options
+	AudioFilter config.AudioFilter
 }
 
 func (p *Pipeline) Run(ctx context.Context) error {
@@ -42,18 +45,23 @@ func (p *Pipeline) Run(ctx context.Context) error {
 
 	// Start watcher
 	watcher := &capture.Watcher{
-		Dir:      filepath.Join(p.ChunkDir, p.Stream.Name),
-		Pattern:  "*.wav",
-		Chunks:   chunks,
-		PollRate: defaultPollRate,
+		Dir:          filepath.Join(p.ChunkDir, p.Stream.Name),
+		Pattern:      "*.wav",
+		Chunks:       chunks,
+		PollRate:     defaultPollRate,
+		ChunkSeconds: p.ChunkSeconds,
 	}
 
-	// Start capturer
+	// Start capturer with audio filters
 	capturer := &capture.Capturer{
-		StreamName:   p.Stream.Name,
-		URL:          p.Stream.URL,
-		ChunkSeconds: p.ChunkSeconds,
-		OutputDir:    filepath.Join(p.ChunkDir, p.Stream.Name),
+		StreamName:      p.Stream.Name,
+		URL:             p.Stream.URL,
+		ChunkSeconds:    p.ChunkSeconds,
+		OutputDir:       filepath.Join(p.ChunkDir, p.Stream.Name),
+		EnableHighPass:  p.AudioFilter.HighPass,
+		EnableNormalize: p.AudioFilter.Normalize,
+		EnableRNNoise:   p.AudioFilter.RNNoise,
+		EnableBoost:     p.AudioFilter.Boost,
 	}
 
 	// Run capture in goroutine

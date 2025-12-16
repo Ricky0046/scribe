@@ -1,10 +1,21 @@
 # Binaries
 /scribe
+/scribe-timeline
 *.exe
 
 # Data directories
 data/
 models/*.bin
+models/*.rnnn
+models/*.onnx
+
+# User config (may contain secrets)
+config.yaml
+
+# Python
+.venv/
+__pycache__/
+*.pyc
 
 # IDE
 .idea/
@@ -14,3 +25,4 @@ models/*.bin
 # Test artifacts
 testdata/*.generated.*
 coverage.out
+.scratch/

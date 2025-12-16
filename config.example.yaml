@@ -14,8 +14,33 @@ chunk_seconds: 30
 # Download from: https://huggingface.co/ggerganov/whisper.cpp
 model: models/ggml-base.en.bin
 
+# Audio preprocessing filters for noise reduction
+# These help isolate speech from background noise
+audio_filter:
+  high_pass: true   # Remove low-freq rumble (HVAC, traffic) - 80Hz cutoff
+  normalize: true   # Consistent volume levels (loudnorm filter)
+  rnnoise: false    # ML noise suppression (requires models/rnnoise-model.rnnn)
+  boost: true       # Amplify quiet speech from distant mics (compressor + gain)
+
+# Transcription options
+transcribe:
+  vad: false          # Voice activity detection (requires silero-vad.onnx)
+  vad_threshold: 0.5  # VAD sensitivity (0.0-1.0, lower = more sensitive)
+
+  # Speaker diarization (who said what)
+  diarize: false      # Enable speaker diarization via whisperX
+  device: mps         # Device for diarization (cpu, cuda, mps)
+  hf_token: ""        # HuggingFace token for pyannote (required for diarization)
+  min_speakers: 0     # Min expected speakers (0 = auto-detect)
+  max_speakers: 0     # Max expected speakers (0 = auto-detect)
+
 # Output destinations
 outputs:
   - type: file      # Write to data/transcripts/
   - type: sqlite    # Store in data/scribe.db
   - type: stdout    # Print to console
+  # - type: slack   # Post to Slack (uncomment and configure)
+  #   webhook_url: "https://hooks.slack.com/services/XXX/YYY/ZZZ"
+  #   channel: "#office-transcripts"  # Optional: override default channel
+  #   username: "Scribe Bot"          # Optional: bot display name
+  #   emoji: ":studio_microphone:"    # Optional: bot emoji

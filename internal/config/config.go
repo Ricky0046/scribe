@@ -12,10 +12,29 @@ import (
 )
 
 type Config struct {
-	Streams      []Stream `yaml:"streams"`
-	ChunkSeconds int      `yaml:"chunk_seconds"`
-	Model        string   `yaml:"model"`
-	Outputs      []Output `yaml:"outputs"`
+	Streams      []Stream     `yaml:"streams"`
+	ChunkSeconds int          `yaml:"chunk_seconds"`
+	Model        string       `yaml:"model"`
+	Outputs      []Output     `yaml:"outputs"`
+	AudioFilter  AudioFilter  `yaml:"audio_filter"`
+	Transcribe   Transcribe   `yaml:"transcribe"`
+}
+
+type AudioFilter struct {
+	HighPass  bool `yaml:"high_pass"`  // 80Hz high-pass to remove rumble
+	Normalize bool `yaml:"normalize"`  // Loudness normalization
+	RNNoise   bool `yaml:"rnnoise"`    // ML noise suppression
+	Boost     bool `yaml:"boost"`      // Amplify quiet speech (for distant mics)
+}
+
+type Transcribe struct {
+	VAD          bool    `yaml:"vad"`           // Voice activity detection
+	VADThreshold float64 `yaml:"vad_threshold"` // VAD sensitivity (0.0-1.0)
+	Diarize      bool    `yaml:"diarize"`       // Speaker diarization via whisperX
+	HFToken      string  `yaml:"hf_token"`      // HuggingFace token for pyannote
+	Device       string  `yaml:"device"`        // Device for diarization (cpu, cuda, mps)
+	MinSpeakers  int     `yaml:"min_speakers"`  // Min expected speakers (0 = auto)
+	MaxSpeakers  int     `yaml:"max_speakers"`  // Max expected speakers (0 = auto)
 }
 
 type Stream struct {
@@ -26,6 +45,12 @@ type Stream struct {
 type Output struct {
 	Type string `yaml:"type"`
 	Path string `yaml:"path,omitempty"`
+
+	// Slack options
+	WebhookURL string `yaml:"webhook_url,omitempty"`
+	Channel    string `yaml:"channel,omitempty"`
+	Username   string `yaml:"username,omitempty"`
+	Emoji      string `yaml:"emoji,omitempty"`
 }
 
 func Load(path string) (*Config, error) {

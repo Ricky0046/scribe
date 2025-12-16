@@ -44,12 +44,43 @@ func run() error {
 
 	log.Printf("loaded config: %d streams, %d outputs", len(cfg.Streams), len(cfg.Outputs))
 
-	// Initialize transcriber
-	tr, err := transcribe.New(cfg.Model)
-	if err != nil {
-		return fmt.Errorf("initializing transcriber: %w", err)
+	// Initialize transcriber based on config
+	var tr transcribe.TranscriberInterface
+	if cfg.Transcribe.Diarize {
+		// Use whisperX diarizing transcriber
+		diarizeOpts := transcribe.DiarizingOptions{
+			Model:       cfg.Model,
+			Device:      cfg.Transcribe.Device,
+			HFToken:     cfg.Transcribe.HFToken,
+			MinSpeakers: cfg.Transcribe.MinSpeakers,
+			MaxSpeakers: cfg.Transcribe.MaxSpeakers,
+		}
+		tr, err = transcribe.NewDiarizingTranscriber(diarizeOpts)
+		if err != nil {
+			return fmt.Errorf("initializing diarizing transcriber: %w", err)
+		}
+		log.Printf("diarization enabled, device=%s", cfg.Transcribe.Device)
+	} else {
+		// Use whisper-cpp transcriber
+		trOpts := transcribe.TranscriberOptions{
+			VAD:          cfg.Transcribe.VAD,
+			VADThreshold: cfg.Transcribe.VADThreshold,
+		}
+		tr, err = transcribe.NewWithOptions(cfg.Model, trOpts)
+		if err != nil {
+			return fmt.Errorf("initializing transcriber: %w", err)
+		}
 	}
 	defer tr.Close()
+
+	// Log noise reduction settings
+	if cfg.AudioFilter.HighPass || cfg.AudioFilter.Normalize || cfg.AudioFilter.RNNoise || cfg.AudioFilter.Boost {
+		log.Printf("audio filters: highpass=%v normalize=%v rnnoise=%v boost=%v",
+			cfg.AudioFilter.HighPass, cfg.AudioFilter.Normalize, cfg.AudioFilter.RNNoise, cfg.AudioFilter.Boost)
+	}
+	if cfg.Transcribe.VAD {
+		log.Printf("VAD enabled with threshold=%.2f", cfg.Transcribe.VADThreshold)
+	}
 
 	// Initialize outputs
 	outputs, err := initOutputs(cfg.Outputs, *dataDir)
@@ -80,8 +111,13 @@ func run() error {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
 		sig := <-sigCh
-		log.Printf("received signal %v, shutting down...", sig)
+		log.Printf("received signal %v, shutting down gracefully...", sig)
 		cancel()
+
+		// Second signal forces immediate exit
+		sig = <-sigCh
+		log.Printf("received second signal %v, forcing exit", sig)
+		os.Exit(1)
 	}()
 
 	// Start pipelines
@@ -98,6 +134,7 @@ func run() error {
 				Transcriber:  tr,
 				Outputs:      outputs,
 				CleanupAudio: *cleanupAudio,
+				AudioFilter:  cfg.AudioFilter,
 			}
 			log.Printf("[%s] starting pipeline", s.Name)
 			if err := p.Run(ctx); err != nil && err != context.Canceled {
@@ -145,6 +182,20 @@ func initOutputs(cfgOutputs []config.Output, dataDir string) ([]output.Writer, e
 
 		case "stdout":
 			outputs = append(outputs, output.NewStdoutWriter(nil))
+
+		case "slack":
+			opts := output.SlackOptions{
+				WebhookURL: o.WebhookURL,
+				Channel:    o.Channel,
+				Username:   o.Username,
+				Emoji:      o.Emoji,
+			}
+			w, err := output.NewSlackWriter(opts)
+			if err != nil {
+				return nil, err
+			}
+			outputs = append(outputs, w)
+			log.Printf("slack output enabled")
 
 		default:
 			return nil, fmt.Errorf("unknown output type: %s", o.Type)

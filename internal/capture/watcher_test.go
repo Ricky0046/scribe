@@ -16,10 +16,11 @@ func TestWatcher_DetectsNewChunks(t *testing.T) {
 	chunks := make(chan string, 10)
 
 	w := &Watcher{
-		Dir:      dir,
-		Pattern:  "*.wav",
-		Chunks:   chunks,
-		PollRate: 100 * time.Millisecond,
+		Dir:          dir,
+		Pattern:      "*.wav",
+		Chunks:       chunks,
+		PollRate:     100 * time.Millisecond,
+		ChunkSeconds: 0, // No age check for tests - defaults to 30s if 0
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -30,11 +31,14 @@ func TestWatcher_DetectsNewChunks(t *testing.T) {
 	// Give watcher time to start
 	time.Sleep(50 * time.Millisecond)
 
-	// Create a chunk file
+	// Create a chunk file with old modification time (so it passes age check)
 	chunkPath := filepath.Join(dir, "test-2024-12-16-10-00-00.wav")
 	if err := os.WriteFile(chunkPath, []byte("fake wav data"), 0644); err != nil {
 		t.Fatalf("failed to create chunk: %v", err)
 	}
+	// Backdate the file to make it "old enough"
+	oldTime := time.Now().Add(-1 * time.Minute)
+	os.Chtimes(chunkPath, oldTime, oldTime)
 
 	// Wait for chunk to be detected
 	select {

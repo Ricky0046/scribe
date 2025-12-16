@@ -6,6 +6,8 @@ package output
 import (
 	"database/sql"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/2389/scribe/internal/transcribe"
 	_ "modernc.org/sqlite"
@@ -16,6 +18,12 @@ type SQLiteWriter struct {
 }
 
 func NewSQLiteWriter(dbPath string) (*SQLiteWriter, error) {
+	// Ensure parent directory exists
+	dir := filepath.Dir(dbPath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return nil, fmt.Errorf("creating database directory: %w", err)
+	}
+
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("opening database: %w", err)
@@ -43,6 +51,18 @@ func createSchema(db *sql.DB) error {
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
 	CREATE INDEX IF NOT EXISTS idx_stream_time ON transcripts(stream_name, start_time);
+
+	CREATE TABLE IF NOT EXISTS segments (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		transcript_id INTEGER NOT NULL,
+		start_offset_ms INTEGER NOT NULL,
+		end_offset_ms INTEGER NOT NULL,
+		speaker TEXT,
+		text TEXT NOT NULL,
+		FOREIGN KEY (transcript_id) REFERENCES transcripts(id) ON DELETE CASCADE
+	);
+	CREATE INDEX IF NOT EXISTS idx_segment_transcript ON segments(transcript_id);
+	CREATE INDEX IF NOT EXISTS idx_segment_speaker ON segments(speaker);
 	`
 	_, err := db.Exec(schema)
 	if err != nil {
@@ -52,7 +72,8 @@ func createSchema(db *sql.DB) error {
 }
 
 func (w *SQLiteWriter) Write(t *transcribe.Transcript) error {
-	_, err := w.db.Exec(
+	// Insert main transcript
+	result, err := w.db.Exec(
 		`INSERT INTO transcripts (stream_name, chunk_path, start_time, text) VALUES (?, ?, ?, ?)`,
 		t.StreamName,
 		t.ChunkPath,
@@ -62,6 +83,29 @@ func (w *SQLiteWriter) Write(t *transcribe.Transcript) error {
 	if err != nil {
 		return fmt.Errorf("inserting transcript: %w", err)
 	}
+
+	// Insert segments if present (from diarization)
+	if len(t.Segments) > 0 {
+		transcriptID, err := result.LastInsertId()
+		if err != nil {
+			return fmt.Errorf("getting transcript id: %w", err)
+		}
+
+		for _, seg := range t.Segments {
+			_, err := w.db.Exec(
+				`INSERT INTO segments (transcript_id, start_offset_ms, end_offset_ms, speaker, text) VALUES (?, ?, ?, ?, ?)`,
+				transcriptID,
+				seg.Start.Milliseconds(),
+				seg.End.Milliseconds(),
+				seg.Speaker,
+				seg.Text,
+			)
+			if err != nil {
+				return fmt.Errorf("inserting segment: %w", err)
+			}
+		}
+	}
+
 	return nil
 }
 
