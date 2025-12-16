@@ -1,0 +1,21 @@
+# Scribe Configuration
+# Copy to config.yaml and customize for your setup
+
+streams:
+  - name: front-door
+    url: rtsp://192.168.1.100:554/stream1
+  - name: garage
+    url: rtsp://192.168.1.101:554/stream1
+
+# Chunk duration in seconds (default: 30)
+chunk_seconds: 30
+
+# Path to whisper.cpp model
+# Download from: https://huggingface.co/ggerganov/whisper.cpp
+model: models/ggml-base.en.bin
+
+# Output destinations
+outputs:
+  - type: file      # Write to data/transcripts/
+  - type: sqlite    # Store in data/scribe.db
+  - type: stdout    # Print to console
