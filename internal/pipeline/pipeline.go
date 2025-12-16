@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -16,24 +17,35 @@ import (
 	"github.com/2389/scribe/internal/transcribe"
 )
 
+const (
+	chunkBufferSize = 10
+	defaultPollRate = time.Second
+)
+
 type Pipeline struct {
 	Stream       config.Stream
 	ChunkDir     string
 	ChunkSeconds int
 	Transcriber  *transcribe.Transcriber
 	Outputs      []output.Writer
+	CleanupAudio bool // If true, delete audio files after transcription
 }
 
 func (p *Pipeline) Run(ctx context.Context) error {
+	// Validate transcriber before starting
+	if p.Transcriber == nil {
+		return fmt.Errorf("transcriber not initialized")
+	}
+
 	// Create chunk channel
-	chunks := make(chan string, 10)
+	chunks := make(chan string, chunkBufferSize)
 
 	// Start watcher
 	watcher := &capture.Watcher{
 		Dir:      filepath.Join(p.ChunkDir, p.Stream.Name),
 		Pattern:  "*.wav",
 		Chunks:   chunks,
-		PollRate: time.Second,
+		PollRate: defaultPollRate,
 	}
 
 	// Start capturer
@@ -49,14 +61,16 @@ func (p *Pipeline) Run(ctx context.Context) error {
 	defer cancelCapture()
 
 	go func() {
-		if err := capturer.Start(captureCtx); err != nil {
+		if err := capturer.Start(captureCtx); err != nil && err != context.Canceled {
 			log.Printf("[%s] capture error: %v", p.Stream.Name, err)
 		}
 	}()
 
 	// Run watcher in goroutine
 	go func() {
-		watcher.Watch(ctx)
+		if err := watcher.Watch(ctx); err != nil && err != context.Canceled {
+			log.Printf("[%s] watcher error: %v", p.Stream.Name, err)
+		}
 	}()
 
 	// Process chunks
@@ -73,13 +87,18 @@ func (p *Pipeline) Run(ctx context.Context) error {
 }
 
 func (p *Pipeline) processChunk(chunkPath string) error {
-	if p.Transcriber == nil {
-		return fmt.Errorf("transcriber not initialized")
-	}
-
 	result, err := p.Transcriber.Transcribe(chunkPath, p.Stream.Name)
 	if err != nil {
 		return fmt.Errorf("transcription failed: %w", err)
+	}
+
+	// Cleanup audio file after transcription if enabled
+	if p.CleanupAudio {
+		defer func() {
+			if rmErr := os.Remove(chunkPath); rmErr != nil {
+				log.Printf("[%s] failed to cleanup %s: %v", p.Stream.Name, chunkPath, rmErr)
+			}
+		}()
 	}
 
 	// Skip empty transcriptions
@@ -87,22 +106,19 @@ func (p *Pipeline) processChunk(chunkPath string) error {
 		return nil
 	}
 
-	// Write to all outputs
+	// Write to all outputs, track failures
+	var writeErrors int
 	for _, out := range p.Outputs {
 		if err := out.Write(result); err != nil {
 			log.Printf("[%s] output error: %v", p.Stream.Name, err)
+			writeErrors++
 		}
 	}
 
-	return nil
-}
-
-func (p *Pipeline) parseChunkPath(path string) (name string, ts time.Time) {
-	basename := filepath.Base(path)
-	n, tsStr, err := transcribe.ParseChunkFilename(basename)
-	if err != nil {
-		return p.Stream.Name, time.Now()
+	// If all outputs failed, return an error
+	if writeErrors == len(p.Outputs) && len(p.Outputs) > 0 {
+		return fmt.Errorf("all %d outputs failed", writeErrors)
 	}
-	ts, _ = time.Parse("2006-01-02-15-04-05", tsStr)
-	return n, ts
+
+	return nil
 }

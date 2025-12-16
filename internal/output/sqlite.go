@@ -21,6 +21,9 @@ func NewSQLiteWriter(dbPath string) (*SQLiteWriter, error) {
 		return nil, fmt.Errorf("opening database: %w", err)
 	}
 
+	// SQLite doesn't handle concurrent writes well, serialize access
+	db.SetMaxOpenConns(1)
+
 	if err := createSchema(db); err != nil {
 		db.Close()
 		return nil, err

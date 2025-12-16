@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/2389/scribe/internal/config"
+	"github.com/2389/scribe/internal/health"
 	"github.com/2389/scribe/internal/output"
 	"github.com/2389/scribe/internal/pipeline"
 	"github.com/2389/scribe/internal/transcribe"
@@ -30,6 +32,8 @@ func main() {
 func run() error {
 	configPath := flag.String("config", "config.yaml", "path to config file")
 	dataDir := flag.String("data", "data", "path to data directory")
+	healthAddr := flag.String("health", ":8080", "health endpoint address (empty to disable)")
+	cleanupAudio := flag.Bool("cleanup", true, "delete audio files after transcription")
 	flag.Parse()
 
 	// Load config
@@ -54,6 +58,19 @@ func run() error {
 	}
 	defer closeOutputs(outputs)
 
+	// Initialize health monitor
+	healthMon := health.NewHealthMonitor()
+
+	// Start health endpoint if enabled
+	if *healthAddr != "" {
+		go func() {
+			log.Printf("health endpoint listening on %s", *healthAddr)
+			if err := http.ListenAndServe(*healthAddr, healthMon); err != nil && err != http.ErrServerClosed {
+				log.Printf("health endpoint error: %v", err)
+			}
+		}()
+	}
+
 	// Create context with cancellation
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -71,6 +88,7 @@ func run() error {
 	var wg sync.WaitGroup
 	for _, stream := range cfg.Streams {
 		wg.Add(1)
+		healthMon.UpdateStream(stream.Name, health.StatusRunning, 0, 0, 0)
 		go func(s config.Stream) {
 			defer wg.Done()
 			p := &pipeline.Pipeline{
@@ -79,11 +97,14 @@ func run() error {
 				ChunkSeconds: cfg.ChunkSeconds,
 				Transcriber:  tr,
 				Outputs:      outputs,
+				CleanupAudio: *cleanupAudio,
 			}
 			log.Printf("[%s] starting pipeline", s.Name)
 			if err := p.Run(ctx); err != nil && err != context.Canceled {
 				log.Printf("[%s] pipeline error: %v", s.Name, err)
+				healthMon.UpdateStream(s.Name, health.StatusError, 0, 0, 1)
 			}
+			healthMon.UpdateStream(s.Name, health.StatusStopped, 0, 0, 0)
 			log.Printf("[%s] pipeline stopped", s.Name)
 		}(stream)
 	}
