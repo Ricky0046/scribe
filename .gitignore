@@ -1,0 +1,16 @@
+# Binaries
+/scribe
+*.exe
+
+# Data directories
+data/
+models/*.bin
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Test artifacts
+testdata/*.generated.*
+coverage.out
