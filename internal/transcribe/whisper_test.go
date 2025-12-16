@@ -5,6 +5,8 @@ package transcribe
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 )
 
@@ -65,4 +67,43 @@ func TestTranscriber_Transcribe_Integration(t *testing.T) {
 	if result.Text == "" {
 		t.Error("expected non-empty transcription")
 	}
+}
+
+func TestTranscriber_WhisperCLI(t *testing.T) {
+	// Check if whisper CLI is available
+	if _, err := exec.LookPath("whisper-cpp"); err != nil {
+		// Try alternative names
+		if _, err := exec.LookPath("whisper"); err != nil {
+			if _, err := exec.LookPath("main"); err != nil {
+				t.Skip("whisper CLI not found in PATH")
+			}
+		}
+	}
+
+	modelPath := os.Getenv("WHISPER_MODEL")
+	if modelPath == "" {
+		t.Skip("WHISPER_MODEL not set")
+	}
+
+	// Create a simple test WAV (silence)
+	testDir := t.TempDir()
+	testWav := filepath.Join(testDir, "test-2024-12-16-10-00-00.wav")
+
+	// Generate 1 second of silence using ffmpeg
+	cmd := exec.Command("ffmpeg", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "1", "-y", testWav)
+	if err := cmd.Run(); err != nil {
+		t.Skipf("ffmpeg not available: %v", err)
+	}
+
+	tr, err := New(modelPath)
+	if err != nil {
+		t.Fatalf("failed to create transcriber: %v", err)
+	}
+
+	result, err := tr.Transcribe(testWav, "test")
+	if err != nil {
+		t.Fatalf("transcription failed: %v", err)
+	}
+
+	t.Logf("Transcription result: %q", result.Text)
 }
