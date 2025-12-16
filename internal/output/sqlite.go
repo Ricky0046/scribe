@@ -33,7 +33,7 @@ func NewSQLiteWriter(dbPath string) (*SQLiteWriter, error) {
 	db.SetMaxOpenConns(1)
 
 	if err := createSchema(db); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 

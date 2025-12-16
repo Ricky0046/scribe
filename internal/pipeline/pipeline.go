@@ -5,6 +5,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -69,14 +70,14 @@ func (p *Pipeline) Run(ctx context.Context) error {
 	defer cancelCapture()
 
 	go func() {
-		if err := capturer.Start(captureCtx); err != nil && err != context.Canceled {
+		if err := capturer.Start(captureCtx); err != nil && !errors.Is(err, context.Canceled) {
 			log.Printf("[%s] capture error: %v", p.Stream.Name, err)
 		}
 	}()
 
 	// Run watcher in goroutine
 	go func() {
-		if err := watcher.Watch(ctx); err != nil && err != context.Canceled {
+		if err := watcher.Watch(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			log.Printf("[%s] watcher error: %v", p.Stream.Name, err)
 		}
 	}()

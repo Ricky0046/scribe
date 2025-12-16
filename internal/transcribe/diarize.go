@@ -31,7 +31,7 @@ type DiarizingOptions struct {
 	MaxSpeakers int    // Maximum expected speakers (0 = auto)
 }
 
-// whisperXOutput represents the JSON output from the diarize.py script
+// whisperXOutput represents the JSON output from the diarize.py script.
 type whisperXOutput struct {
 	Language string `json:"language"`
 	Segments []struct {

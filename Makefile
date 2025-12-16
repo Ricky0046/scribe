@@ -1,7 +1,7 @@
 # ABOUTME: Build and development tasks for scribe.
 # ABOUTME: Run 'make help' to see available targets.
 
-.PHONY: build build-all clean run test install-deps download-models help
+.PHONY: build build-all clean run test test-race test-coverage lint install-deps download-models help
 
 # Default target
 all: build-all
@@ -18,6 +18,7 @@ build-all: build
 clean:
 	rm -f scribe scribe-timeline
 	rm -rf data/audio/*
+	rm -f coverage.out
 
 # Run scribe with default config
 run: build
@@ -26,6 +27,23 @@ run: build
 # Run tests
 test:
 	go test ./...
+
+# Run tests with race detector
+test-race:
+	go test -race -count=1 ./...
+
+# Run tests with coverage
+test-coverage:
+	go test -race -coverprofile=coverage.out -covermode=atomic ./...
+
+# Run linter
+lint:
+	golangci-lint run --timeout=10m
+
+# Format code
+fmt:
+	go fmt ./...
+	goimports -w .
 
 # Install Python dependencies for diarization
 install-deps:
@@ -91,6 +109,13 @@ db-stats:
 	@echo "=== Segments with speakers ==="
 	@sqlite3 data/scribe.db "SELECT speaker, COUNT(*) as count FROM segments WHERE speaker != '' GROUP BY speaker;" 2>/dev/null || echo "(no segments yet)"
 
+# Pre-commit hooks
+pre-commit-install:
+	pre-commit install
+
+pre-commit-run:
+	pre-commit run --all-files
+
 # Help
 help:
 	@echo "Scribe - RTSP Audio Transcription"
@@ -106,6 +131,13 @@ help:
 	@echo "  make timeline-today  Show today's transcripts"
 	@echo "  make db-stats     Show database statistics"
 	@echo ""
+	@echo "Test & Lint:"
+	@echo "  make test         Run tests"
+	@echo "  make test-race    Run tests with race detector"
+	@echo "  make test-coverage  Run tests with coverage"
+	@echo "  make lint         Run golangci-lint"
+	@echo "  make fmt          Format code"
+	@echo ""
 	@echo "Setup:"
 	@echo "  make setup        Full setup (models, deps, build)"
 	@echo "  make install-deps Install Python deps for diarization"
@@ -113,5 +145,6 @@ help:
 	@echo "  make download-model-small   Download small.en (better accuracy)"
 	@echo "  make download-model-medium  Download medium.en (best accuracy)"
 	@echo ""
-	@echo "Test:"
-	@echo "  make test         Run Go tests"
+	@echo "Pre-commit:"
+	@echo "  make pre-commit-install  Install pre-commit hooks"
+	@echo "  make pre-commit-run      Run pre-commit on all files"

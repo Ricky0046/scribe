@@ -51,14 +51,14 @@ func (c *Capturer) Start(ctx context.Context) error {
 	case <-ctx.Done():
 		// Graceful shutdown: send SIGINT first to let ffmpeg finalize segments
 		if c.cmd.Process != nil {
-			c.cmd.Process.Signal(syscall.SIGINT)
+			_ = c.cmd.Process.Signal(syscall.SIGINT)
 			// Give ffmpeg up to 3 seconds to finish
 			select {
 			case <-done:
 				return ctx.Err()
 			case <-time.After(3 * time.Second):
 				// Force kill if still running
-				c.cmd.Process.Kill()
+				_ = c.cmd.Process.Kill()
 			}
 		}
 		return ctx.Err()
@@ -92,12 +92,12 @@ func (c *Capturer) buildFFmpegArgs() []string {
 
 	args = append(args,
 		"-acodec", "pcm_s16le", // PCM 16-bit little-endian
-		"-ar", "16000",         // 16kHz for whisper
-		"-ac", "1",             // Mono
-		"-f", "segment",        // Segment muxer
+		"-ar", "16000", // 16kHz for whisper
+		"-ac", "1", // Mono
+		"-f", "segment", // Segment muxer
 		"-segment_time", fmt.Sprintf("%d", c.ChunkSeconds),
 		"-segment_format", "wav",
-		"-strftime", "1",         // Use strftime for filenames
+		"-strftime", "1", // Use strftime for filenames
 		"-reset_timestamps", "1",
 		outputPattern,
 	)

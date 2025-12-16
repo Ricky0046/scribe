@@ -32,16 +32,16 @@ type SlackOptions struct {
 }
 
 type slackMessage struct {
-	Channel     string        `json:"channel,omitempty"`
-	Username    string        `json:"username,omitempty"`
-	IconEmoji   string        `json:"icon_emoji,omitempty"`
-	Text        string        `json:"text,omitempty"`
-	Blocks      []slackBlock  `json:"blocks,omitempty"`
+	Channel   string       `json:"channel,omitempty"`
+	Username  string       `json:"username,omitempty"`
+	IconEmoji string       `json:"icon_emoji,omitempty"`
+	Text      string       `json:"text,omitempty"`
+	Blocks    []slackBlock `json:"blocks,omitempty"`
 }
 
 type slackBlock struct {
-	Type string      `json:"type"`
-	Text *slackText  `json:"text,omitempty"`
+	Type string     `json:"type"`
+	Text *slackText `json:"text,omitempty"`
 }
 
 type slackText struct {
@@ -99,7 +99,7 @@ func (w *SlackWriter) Write(t *transcribe.Transcript) error {
 	if err != nil {
 		return fmt.Errorf("posting to slack: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("slack returned status %d", resp.StatusCode)
@@ -147,7 +147,7 @@ func (w *SlackWriter) Close() error {
 	return nil
 }
 
-// isNoiseOnly checks if the transcription is just noise markers
+// isNoiseOnly checks if the transcription is just noise markers.
 func isNoiseOnly(text string) bool {
 	lower := strings.ToLower(text)
 	noiseMarkers := []string{

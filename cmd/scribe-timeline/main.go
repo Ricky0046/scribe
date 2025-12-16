@@ -41,7 +41,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("opening database: %w", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// Build query
 	query := `SELECT id, stream_name, start_time, text FROM transcripts WHERE 1=1`
@@ -84,7 +84,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("querying database: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var transcripts []Transcript
 	for rows.Next() {
@@ -158,7 +158,7 @@ func parseTimeArg(arg string) (time.Time, error) {
 }
 
 // deduplicateTranscripts removes similar phrases that appear across multiple streams
-// within a short time window (indicating the same audio was captured by multiple cameras)
+// within a short time window (indicating the same audio was captured by multiple cameras).
 func deduplicateTranscripts(transcripts []Transcript) []Transcript {
 	if len(transcripts) == 0 {
 		return transcripts
@@ -189,7 +189,7 @@ func deduplicateTranscripts(transcripts []Transcript) []Transcript {
 	return result
 }
 
-// normalizeText prepares text for comparison by lowercasing and removing extra whitespace
+// normalizeText prepares text for comparison by lowercasing and removing extra whitespace.
 func normalizeText(text string) string {
 	text = strings.ToLower(text)
 	text = strings.Join(strings.Fields(text), " ")

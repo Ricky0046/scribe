@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/2389/scribe/internal/config"
 	"github.com/2389/scribe/internal/health"
@@ -71,7 +73,7 @@ func run() error {
 			return fmt.Errorf("initializing transcriber: %w", err)
 		}
 	}
-	defer tr.Close()
+	defer func() { _ = tr.Close() }()
 
 	// Log noise reduction settings
 	if cfg.AudioFilter.HighPass || cfg.AudioFilter.Normalize || cfg.AudioFilter.RNNoise || cfg.AudioFilter.Boost {
@@ -94,9 +96,15 @@ func run() error {
 
 	// Start health endpoint if enabled
 	if *healthAddr != "" {
+		server := &http.Server{
+			Addr:         *healthAddr,
+			Handler:      healthMon,
+			ReadTimeout:  5 * time.Second,
+			WriteTimeout: 10 * time.Second,
+		}
 		go func() {
 			log.Printf("health endpoint listening on %s", *healthAddr)
-			if err := http.ListenAndServe(*healthAddr, healthMon); err != nil && err != http.ErrServerClosed {
+			if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				log.Printf("health endpoint error: %v", err)
 			}
 		}()
@@ -137,7 +145,7 @@ func run() error {
 				AudioFilter:  cfg.AudioFilter,
 			}
 			log.Printf("[%s] starting pipeline", s.Name)
-			if err := p.Run(ctx); err != nil && err != context.Canceled {
+			if err := p.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 				log.Printf("[%s] pipeline error: %v", s.Name, err)
 				healthMon.UpdateStream(s.Name, health.StatusError, 0, 0, 1)
 			}
@@ -207,6 +215,6 @@ func initOutputs(cfgOutputs []config.Output, dataDir string) ([]output.Writer, e
 
 func closeOutputs(outputs []output.Writer) {
 	for _, o := range outputs {
-		o.Close()
+		_ = o.Close()
 	}
 }
